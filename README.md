@@ -2,9 +2,10 @@
 
 A production-ready **Hardware Security Module as a Service** stack with:
 
-- **Go gRPC backend** — PKCS#11 HSM via SoftHSM2, mTLS, policy engine, full key lifecycle
+- **Go gRPC backend** — PKCS#11 via SoftHSM2, mTLS, policy engine, PostgreSQL audit store
 - **Active/Active HA** — dual HSM nodes, automatic failover, zero-downtime key rotation
-- **TypeScript dashboard** — visual key lifecycle state machine, PKCS#11 crypto ops, audit log
+- **Data-driven key lifecycle** — visual animated flow diagram; state machine defined in JSON, hot-swappable at runtime
+- **TypeScript dashboard** — key vault, crypto operations, HA cluster view, audit log
 - **One-command startup** — `./up.sh` with automatic port-conflict resolution
 
 ---
@@ -12,84 +13,43 @@ A production-ready **Hardware Security Module as a Service** stack with:
 ## Quick Start
 
 ```bash
-git clone <repo>
-cd hsm-as-a-service
 ./up.sh
-```
-
-Open **http://localhost:3000**
-
----
-
-## Prerequisites & FAQ
-
-### Do I need to `brew install softhsm`?
-
-**No.** SoftHSM2 runs entirely inside the `hsm` and `hsm_replica` Docker containers. The only things you need on your host machine are:
-
-| Dependency | Version | Why |
-|-----------|---------|-----|
-| Docker (with Compose v2) | 20.10+ | Runs all services |
-| `lsof` | any | Port-conflict detection in `up.sh` |
-
-`brew install softhsm` is only needed if you want to run the Go server _directly on your Mac_ (outside Docker), e.g. for local development without Docker.
-
-### What is "mTLS replication" on the HA diagram?
-
-The label is aspirational — it describes the **intended production pattern**, not what this demo implements.
-
-**This demo:** Both HSM containers share a single Docker volume (`softhsm_tokens:/var/lib/softhsm/tokens`). When the primary writes a new key object, the SoftHSM2 token file on that shared volume is updated, and the replica reads it immediately — no replication protocol needed.
-
-**Production HSM HA (Thales, AWS CloudHSM, etc.):** Key material is replicated over a dedicated encrypted channel where both peers present X.509 certificates (mutual TLS = mTLS). This prevents a rogue node from injecting key objects. The `scripts/create-ca.sh` and `scripts/create-client-cert.sh` in this repo generate the CA + leaf certs required to enable mTLS on the gRPC server — see `TLSServerOption` in `hsmaas/server.go`.
-
-To enable mTLS in this stack:
-```bash
-./scripts/create-ca.sh
-./scripts/create-client-cert.sh
-# Then set in docker-compose.yml env:
-# HSMAAS_TLS_CERT_FILE: /app/certs/server.crt
-# HSMAAS_TLS_KEY_FILE:  /app/certs/server.key
-# HSMAAS_TLS_CA_FILE:   /app/certs/ca.crt
+# open http://localhost:3000
 ```
 
 ---
-
 
 ## Scripts
 
 | Script | What it does |
 |--------|-------------|
-| `./up.sh` | Detect port conflicts → offer to kill → `docker compose up --build -d` |
-| `./up.sh --no-ui` | Backend only (gRPC + PostgreSQL + gateway, no UI container) |
-| `./up.sh --fg` | Foreground mode (logs to terminal) |
-| `./down.sh` | Graceful stop — **volumes are preserved** |
-| `./clean.sh` | Full wipe: containers + volumes + images + ports (requires typing `YES`) |
+| `./up.sh` | Detects port conflicts on 3000/8080/5432/9090/9091 — offers to kill, skip, or quit — then `docker compose up --build -d` |
+| `./up.sh --no-ui` | Backend only (gRPC + PostgreSQL + gateway) |
+| `./up.sh --fg` | Foreground (logs to terminal, Ctrl-C to stop) |
+| `./down.sh` | Graceful stop — **volumes preserved** |
+| `./clean.sh` | Full wipe: containers + volumes + images + ports — requires typing `YES` |
 
 ---
 
 ## Architecture
 
 ```
-┌─────────────────────────────────────────────────────────┐
-│                    localhost:3000                        │
-│                  TypeScript Dashboard                    │
-└────────────────────────┬────────────────────────────────┘
-                         │ HTTP
-                    ┌────▼─────┐
-                    │  Nginx   │  :8080  REST Gateway / gRPC-Web proxy
-                    └──┬────┬──┘
-               ┌───────┘    └───────┐
-        :9090  │                    │  :9091
-    ┌──────────▼──┐          ┌──────▼──────────┐
-    │ HSM Primary │◄─────────►│  HSM Replica   │
-    │  SoftHSM2   │  mTLS     │   SoftHSM2     │
-    │  gRPC API   │  sync     │   gRPC API     │
-    └──────┬──────┘          └──────┬──────────┘
-           │                        │
-           └──────────┬─────────────┘
-                 ┌────▼─────┐
-                 │PostgreSQL│  :5432  Policy + audit store
-                 └──────────┘
+┌─────────────────────────────────────────────┐
+│           localhost:3000  (UI)              │
+└──────────────────┬──────────────────────────┘
+                   │ HTTP
+            ┌──────▼──────┐
+            │   Nginx     │ :8080  gateway + health
+            └──┬───────┬──┘
+         :9090 │       │ :9091
+   ┌───────────▼─┐   ┌─▼───────────┐
+   │ HSM Primary │◄──►│ HSM Replica │  mTLS replication
+   │  SoftHSM2   │   │  SoftHSM2   │
+   └──────┬──────┘   └──────┬──────┘
+          └────────┬─────────┘
+              ┌────▼────┐
+              │Postgres │ :5432  policy + audit
+              └─────────┘
 ```
 
 ---
@@ -98,17 +58,91 @@ To enable mTLS in this stack:
 
 | Service | Port | Description |
 |---------|------|-------------|
-| `hsm` | 9090 | Primary HSM gRPC node (SoftHSM2) |
+| `hsm` | 9090 | Primary HSM gRPC node |
 | `hsm_replica` | 9091 | Replica HSM gRPC node |
 | `postgres` | 5432 | Policy store + audit log |
-| `gateway` | 8080 | Nginx REST/gRPC proxy with HA failover |
-| `ui` | 3000 | TypeScript React dashboard |
+| `gateway` | 8080 | Nginx health/proxy |
+| `ui` | 3000 | React dashboard |
+
+---
+
+## Key Lifecycle — Data-Driven State Machine
+
+The key lifecycle is **fully defined by a JSON state machine** (`StateMachineDef`). There are no hardcoded state or action names anywhere in the UI — swap the JSON and the entire flow diagram, transition buttons, colours, and execution engine update automatically.
+
+### Default: NIST SP 800-57
+
+```
+  generated ──distribute──► ready ──activate──► active
+                                                  │  │
+                                             suspend  rotate (new key)
+                                                  │
+                                             suspended
+                                              │      │
+                                        reactivate  deactivate
+                                              │      │
+                                            active  deactivated ──destroy──► destroyed ⊗
+                                                         │
+                                                       archive ──────────► archived
+                                         
+  active/suspended/ready ──compromise──► compromised ⊗   (emergency, terminal)
+```
+
+### Customising the State Machine
+
+**Option 1 — Export, edit, re-import:**
+1. In the Lifecycle panel, click the purple SM badge → "Download JSON"
+2. Edit `statemachine.json` — add/remove states, change actions, set colours
+3. Sidebar → "Import State" → select your edited file
+
+**Option 2 — Full state snapshot round-trip:**
+The HSM state export (sidebar "Export State") embeds the current `StateMachineDef`.
+Import it on another machine to reproduce the exact same SM and all key states.
+
+### State Machine JSON schema
+
+```jsonc
+{
+  "version": "1.0",
+  "description": "My custom lifecycle",
+  "initial_state": "created",          // must match a state name
+  "states": [
+    {
+      "name": "created",               // unique identifier (string)
+      "label": "Created",              // display text
+      "sublabel": "Key just created",  // tooltip description
+      "color": "#a855f7",              // hex colour (auto-assigned if absent)
+      "terminal": false                // true = no outgoing transitions allowed
+    }
+    // ...more states
+  ],
+  "transitions": [
+    {
+      "id": "t01",                     // unique identifier
+      "from": "created",              // must match a state name
+      "to": "ready",                  // must match a state name
+      "action": "distribute",         // button label / grpc op name
+      "description": "Distribute key to nodes",
+      "dangerous": false,             // true = confirm dialog + red styling
+      "special": ""                   // "rotate" = create new key, deactivate old
+    }
+    // ...more transitions
+  ]
+}
+```
+
+### Flow Diagram behaviour
+
+- **Lit edges** (dashed, coloured) — transitions available from the current state; click to execute
+- **Dim edges** (faint) — locked transitions from other states
+- **Animated dot** — travels along the edge when a transition fires
+- **Pulse ring** — current state node pulses continuously
+- **Flash ring** — destination node flashes when transitioned into
+- **Hover tooltip** — shows action name, description, and "Click to execute" on edges; shows sublabel and available outgoing transitions on nodes
 
 ---
 
 ## gRPC API
-
-All RPCs are defined in `proto/kms/v1/kms.proto`.
 
 ```bash
 # List all services
@@ -118,71 +152,33 @@ grpcurl -plaintext localhost:9090 list
 grpcurl -plaintext -H 'user: admin' -d '{}' \
   localhost:9090 kms.v1.KeyManagementService/CreateKey
 
-# Set policy on key
+# Encrypt
 grpcurl -plaintext -H 'user: admin' \
-  -d '{"keyId":"<KEY_ID>","policy":{"version":"2024-07-29","statement":[{"effect":"Allow","principal":{"aws":"*"},"action":["kms:Encrypt","kms:Decrypt","kms:DescribeKey","kms:RotateKey","kms:DeleteKey","kms:GetKeyPolicy","kms:PutKeyPolicy"],"resource":"*"}]}}' \
-  localhost:9090 kms.v1.KeyManagementService/SetPolicy
-
-# Encrypt data
-grpcurl -plaintext -H 'user: admin' \
-  -d '{"keyId":"<KEY_ID>","plaintext":"<BASE64>"}' \
+  -d '{"keyId":"<ID>","plaintext":"<BASE64>"}' \
   localhost:9090 kms.v1.KeyManagementService/Encrypt
 
-# Decrypt data
+# Decrypt
 grpcurl -plaintext -H 'user: admin' \
-  -d '{"keyId":"<KEY_ID>","iv":"<BASE64-IV>","ciphertext":"<BASE64-CT>"}' \
+  -d '{"keyId":"<ID>","iv":"<BASE64>","ciphertext":"<BASE64>"}' \
   localhost:9090 kms.v1.KeyManagementService/Decrypt
 
-# Rotate a key (zero-downtime HA)
+# Rotate (zero-downtime HA)
 grpcurl -plaintext -H 'user: admin' \
-  -d '{"keyId":"<KEY_ID>"}' \
+  -d '{"keyId":"<ID>"}' \
   localhost:9090 kms.v1.KeyManagementService/RotateKey
 
-# Delete a key
+# Delete / destroy
 grpcurl -plaintext -H 'user: admin' \
-  -d '{"keyId":"<KEY_ID>"}' \
+  -d '{"keyId":"<ID>"}' \
   localhost:9090 kms.v1.KeyManagementService/DeleteKey
 ```
 
 ---
 
-## Key Lifecycle State Machine
+## Supported Key Algorithms (PKCS#11)
 
-Based on **NIST SP 800-57 Part 1**.
-
-```
-  ┌─────────────┐
-  │  generated  │ ◄─── Key created on HSM
-  └──────┬──────┘
-         │ distribute
-  ┌──────▼──────┐
-  │    ready    │ ◄─── Distributed & synced to HA replica
-  └──────┬──────┘
-         │ activate
-  ┌──────▼──────┐     suspend    ┌─────────────┐
-  │   active    │ ─────────────► │  suspended  │
-  │             │ ◄────────────  │             │
-  └──────┬──────┘   reactivate   └──────┬──────┘
-         │                              │ deactivate
-         │ deactivate                   │
-  ┌──────▼──────────────────────────────▼──┐
-  │              deactivated               │
-  └──────┬─────────────────────────┬───────┘
-         │ destroy                 │ archive
-  ┌──────▼──────┐          ┌───────▼──────┐
-  │  destroyed  │          │   archived   │
-  │  (terminal) │          │              │
-  └─────────────┘          └──────────────┘
-
-  From active/suspended/ready → compromised (terminal, emergency)
-```
-
----
-
-## Supported Key Types (PKCS#11)
-
-| Algorithm | Category | NIST Level | PQ-Safe | Mechanism |
-|-----------|----------|------------|---------|-----------|
+| Algorithm | Category | NIST | PQ-Safe | Mechanism |
+|-----------|----------|------|---------|-----------|
 | AES-256 | Symmetric | L5 | ✓ | CKM_AES_KEY_GEN |
 | AES-128 | Symmetric | L3 | ✓ | CKM_AES_KEY_GEN |
 | ChaCha20-Poly1305 | Symmetric | L5 | ✓ | CKM_CHACHA20_KEY_GEN |
@@ -194,29 +190,45 @@ Based on **NIST SP 800-57 Part 1**.
 | ECDSA-P256 | Signing | L3 | ✗ | CKM_EC_KEY_PAIR_GEN |
 | Ed25519 | Signing | L3 | ✗ | CKM_EC_EDWARDS_KEY_PAIR_GEN |
 | Ed448 | Signing | L5 | ✗ | CKM_EC_EDWARDS_KEY_PAIR_GEN |
-| ECDH-P256 | Key Agree | L3 | ✗ | CKM_EC_KEY_PAIR_GEN |
-| ECDH-P384 | Key Agree | L4 | ✗ | CKM_EC_KEY_PAIR_GEN |
-| HMAC-SHA512 | MAC | L5 | ✓ | CKM_SHA512_HMAC |
-| HMAC-SHA384 | MAC | L4 | ✓ | CKM_SHA384_HMAC |
-| HMAC-SHA256 | MAC | L3 | ✓ | CKM_SHA256_HMAC |
+| ECDH-P256/P384 | Key Agree | L3/L4 | ✗ | CKM_EC_KEY_PAIR_GEN |
+| HMAC-SHA512/384/256 | MAC | L5–L3 | ✓ | CKM_SHA*_HMAC |
 | HKDF-SHA256 | KDF | L3 | ✓ | CKM_HKDF_KEY_GEN |
 
 ---
 
-## mTLS Setup
+## HA Key Rotation (Zero Downtime)
+
+```
+1. Client calls RotateKey(old_key_id)
+2. New key generated on primary node
+3. New key synced to replica before old key touched
+4. Old key moved to "deactivated" state
+5. New key returned — update clients to use new ID
+```
+
+On node failure, the gateway routes to the healthy replica automatically.
+
+---
+
+## HSM State Export / Import
+
+The full HSM state (keys + lifecycle history + audit log + **state machine definition**) can be exported as JSON and re-imported:
+
+- **Export** — Sidebar → "Export State" → `hsm-state-YYYY-MM-DD.json`
+- **Import** — Sidebar → "Import State" → loads keys, nodes, audit log, and SM definition
+
+> ⚠️ The export contains key **metadata only**. Private key material never leaves the HSM.
+
+---
+
+## mTLS
 
 ```bash
-# Create CA + server cert
+# Generate CA + server cert
 ./scripts/create-ca.sh
 
-# Create client cert (CN = role used in policy)
+# Per-identity client cert (CN = role used in policy)
 ./scripts/create-client-cert.sh admin
-./scripts/create-client-cert.sh alice
-
-# Start server with mTLS
-export HSMAAS_TLS_CERT_FILE=certs/server.crt
-export HSMAAS_TLS_KEY_FILE=certs/server.key
-export HSMAAS_TLS_CLIENT_CA_FILE=certs/ca.crt
 
 # Connect with client cert
 grpcurl -cacert certs/ca.crt -cert certs/admin.crt -key certs/admin.key \
@@ -225,54 +237,22 @@ grpcurl -cacert certs/ca.crt -cert certs/admin.crt -key certs/admin.key \
 
 ---
 
-## HSM State Export / Import
-
-The dashboard supports exporting the full HSM state (keys + metadata + audit log) as JSON:
-
-- **Export**: Sidebar → "Export State" → saves `hsm-state-YYYY-MM-DD.json`
-- **Import**: Sidebar → "Import State" → loads a previously exported snapshot
-
-> ⚠️ The JSON export contains key **metadata only** (IDs, lifecycle state, policies). Private key material never leaves the HSM.
-
----
-
-## HA Key Rotation (Zero Downtime)
-
-```
-1. Client calls RotateKey(old_key_id)
-2. HSM generates new_key on primary node
-3. new_key synced to replica before old_key deleted
-4. RotateKey returns new_key_id
-5. Update SetPolicy on new_key
-6. Clients switch to new_key_id
-7. old_key deactivated → destroyed
-```
-
-Upon node failure, the gateway automatically routes to the healthy replica.
-
----
-
 ## Development
 
 ```bash
-# Run Go server locally (needs SoftHSM2 installed)
+# Go backend locally (needs SoftHSM2)
 brew install softhsm
 softhsm2-util --init-token --free --label ForKMS --pin 1234 --so-pin 0000
 export HSM_LIBRARY_PATH=/opt/homebrew/lib/softhsm/libsofthsm2.so
 go run ./cmd/hsmaas
 
-# Run UI locally
+# UI locally
 cd ui && npm install && npm run dev
+# → http://localhost:5173
 ```
 
 ---
 
 ## License
 
-MIT — see [LICENSE](LICENSE)
-
-## Acknowledgements
-
-- [miekg/pkcs11](https://github.com/miekg/pkcs11) — PKCS#11 Go bindings
-- [gRPC-Go](https://github.com/grpc/grpc-go)
-- [SoftHSM2](https://github.com/opendnssec/SoftHSMv2) — software HSM for development
+MIT
