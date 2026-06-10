@@ -1,0 +1,95 @@
+{
+  "version": "1.0",
+  "description": "Key lifecycle state machine based on NIST SP 800-57",
+  "states": [
+    "generated",
+    "ready",
+    "active",
+    "suspended",
+    "deactivated",
+    "destroyed",
+    "compromised",
+    "archived"
+  ],
+  "initial_state": "generated",
+  "terminal_states": ["destroyed", "compromised"],
+  "transitions": [
+    {
+      "id": "t01",
+      "from": "generated",
+      "to": "ready",
+      "action": "distribute",
+      "description": "Key distributed/synced, ready for installation"
+    },
+    {
+      "id": "t12",
+      "from": "ready",
+      "to": "active",
+      "action": "activate",
+      "description": "Key installed and activated for use"
+    },
+    {
+      "id": "t23",
+      "from": "active",
+      "to": "suspended",
+      "action": "suspend",
+      "description": "Key temporarily suspended (e.g. investigation)"
+    },
+    {
+      "id": "t32",
+      "from": "suspended",
+      "to": "active",
+      "action": "reactivate",
+      "description": "Key re-activated after suspension cleared"
+    },
+    {
+      "id": "t34",
+      "from": "suspended",
+      "to": "deactivated",
+      "action": "deactivate",
+      "description": "Key deactivated from suspended state"
+    },
+    {
+      "id": "t24",
+      "from": "active",
+      "to": "deactivated",
+      "action": "deactivate",
+      "description": "Key deactivated after expiry or policy decision"
+    },
+    {
+      "id": "t45",
+      "from": "deactivated",
+      "to": "destroyed",
+      "action": "destroy",
+      "description": "Key securely destroyed"
+    },
+    {
+      "id": "t46",
+      "from": "deactivated",
+      "to": "archived",
+      "action": "archive",
+      "description": "Key archived for long-term verification"
+    },
+    {
+      "id": "t2c",
+      "from": "active",
+      "to": "compromised",
+      "action": "compromise",
+      "description": "Key marked compromised - emergency revocation"
+    },
+    {
+      "id": "t3c",
+      "from": "suspended",
+      "to": "compromised",
+      "action": "compromise",
+      "description": "Key marked compromised from suspended state"
+    },
+    {
+      "id": "t1c",
+      "from": "ready",
+      "to": "compromised",
+      "action": "compromise",
+      "description": "Key marked compromised before activation"
+    }
+  ]
+}

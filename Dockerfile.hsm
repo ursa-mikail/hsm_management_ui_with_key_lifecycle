@@ -1,0 +1,41 @@
+# ── Stage 1: Build Go binary ─────────────────────────────────────────────────
+FROM golang:1.24-bookworm AS builder
+WORKDIR /app
+
+# pkcs11 CGO bindings require PKCS#11 development headers
+RUN apt-get update && apt-get install -y --no-install-recommends \
+      libpcsclite-dev \
+      pkg-config \
+    && rm -rf /var/lib/apt/lists/*
+
+# Cache deps separately
+COPY go.mod go.sum ./
+RUN go mod download
+
+# Build (CGO required for pkcs11 bindings)
+COPY . .
+RUN CGO_ENABLED=1 GOOS=linux \
+    go build -ldflags="-s -w" -o /bin/hsmaas ./cmd/hsmaas
+
+# ── Stage 2: Runtime ─────────────────────────────────────────────────────────
+FROM debian:bookworm-slim
+
+RUN apt-get update && apt-get install -y --no-install-recommends \
+      softhsm2 \
+      libsofthsm2 \
+      opensc \
+      netcat-openbsd \
+      ca-certificates \
+    && rm -rf /var/lib/apt/lists/*
+
+# SoftHSM2 token directory + config
+RUN mkdir -p /var/lib/softhsm/tokens \
+    && echo "directories.tokendir = /var/lib/softhsm/tokens" \
+         > /etc/softhsm/softhsm2.conf
+
+COPY --from=builder /bin/hsmaas /bin/hsmaas
+COPY scripts/init-hsm.sh /docker-entrypoint.sh
+RUN chmod +x /docker-entrypoint.sh
+
+EXPOSE 9090 9091
+ENTRYPOINT ["/docker-entrypoint.sh"]

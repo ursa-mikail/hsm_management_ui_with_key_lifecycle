@@ -1,0 +1,129 @@
+services:
+  # ── PostgreSQL (policy + audit store) ───────────────────────────────────────
+  postgres:
+    image: postgres:16-alpine
+    container_name: hsm_postgres
+    environment:
+      POSTGRES_USER: hsm
+      POSTGRES_PASSWORD: hsm
+      POSTGRES_DB: hsm
+    ports:
+      - "5432:5432"
+    volumes:
+      - pg_data:/var/lib/postgresql/data
+      - ./scripts/init.sql:/docker-entrypoint-initdb.d/01_init.sql:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U hsm"]
+      interval: 5s
+      timeout: 5s
+      retries: 12
+    restart: unless-stopped
+    networks:
+      - hsm_net
+
+  # ── HSM Primary node ────────────────────────────────────────────────────────
+  hsm:
+    build:
+      context: .
+      dockerfile: Dockerfile.hsm
+    container_name: hsm_service
+    environment:
+      HSM_LIBRARY_PATH: /usr/lib/softhsm/libsofthsm2.so
+      HSM_SLOT_LABEL: ForKMS
+      HSM_PIN: "1234"
+      HSM_SO_PIN: "0000"
+      HSMAAS_GRPC_ADDR: ":9090"
+      HSMAAS_DB_DSN: "host=postgres user=hsm password=hsm dbname=hsm sslmode=disable"
+    ports:
+      - "9090:9090"
+    depends_on:
+      postgres:
+        condition: service_healthy
+    volumes:
+      - softhsm_tokens:/var/lib/softhsm/tokens
+      - ./certs:/app/certs:ro
+    healthcheck:
+      test: ["CMD-SHELL", "nc -z localhost 9090 || exit 1"]
+      interval: 10s
+      timeout: 5s
+      retries: 8
+      start_period: 15s
+    restart: unless-stopped
+    networks:
+      - hsm_net
+
+  # ── HSM Replica node (HA) ───────────────────────────────────────────────────
+  hsm_replica:
+    build:
+      context: .
+      dockerfile: Dockerfile.hsm
+    container_name: hsm_replica
+    environment:
+      HSM_LIBRARY_PATH: /usr/lib/softhsm/libsofthsm2.so
+      HSM_SLOT_LABEL: ForKMS
+      HSM_PIN: "1234"
+      HSM_SO_PIN: "0000"
+      HSMAAS_GRPC_ADDR: ":9091"
+      HSMAAS_DB_DSN: "host=postgres user=hsm password=hsm dbname=hsm sslmode=disable"
+    ports:
+      - "9091:9091"
+    depends_on:
+      postgres:
+        condition: service_healthy
+    volumes:
+      - softhsm_tokens:/var/lib/softhsm/tokens
+      - ./certs:/app/certs:ro
+    healthcheck:
+      test: ["CMD-SHELL", "nc -z localhost 9091 || exit 1"]
+      interval: 10s
+      timeout: 5s
+      retries: 8
+      start_period: 15s
+    restart: unless-stopped
+    networks:
+      - hsm_net
+
+  # ── Nginx gateway (REST proxy + HA routing) ─────────────────────────────────
+  gateway:
+    image: nginx:1.25-alpine
+    container_name: hsm_gateway
+    ports:
+      - "8080:8080"
+    volumes:
+      - ./nginx.conf:/etc/nginx/nginx.conf:ro
+    depends_on:
+      hsm:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://localhost:8080/health"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    restart: unless-stopped
+    networks:
+      - hsm_net
+
+  # ── TypeScript UI ───────────────────────────────────────────────────────────
+  ui:
+    build:
+      context: ./ui
+      dockerfile: Dockerfile.ui
+    container_name: hsm_ui
+    ports:
+      - "3000:3000"
+    depends_on:
+      - gateway
+    restart: unless-stopped
+    networks:
+      - hsm_net
+
+volumes:
+  softhsm_tokens:
+    name: hsmaas_softhsm_tokens
+  pg_data:
+    name: hsmaas_pg_data
+
+networks:
+  hsm_net:
+    name: hsmaas_net
+    driver: bridge

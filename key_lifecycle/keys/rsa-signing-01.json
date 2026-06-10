@@ -1,0 +1,24 @@
+{
+  "key_id": "rsa-signing-01",
+  "key_type": "RSA-2048",
+  "public_key": "-----BEGIN PUBLIC KEY-----\nMIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEA7S5dKmAfeU5vqyn04Niu\nFXn+g9HJtoqBZ3103mLaAXJZy1syjpOeQa8HPuTA526Vi2ehPontmwUS5MKa/QIx\nY7rfvtRd8wMvshc+bDNm1K6ubhoFYN969FcK2bj8Ndicd9K/uy1RVxN5Idw6ZlNP\n6VMEqS6onF7DIAmT9ylCBy/7sQS95e2hcjcgMREPdFUpvOvX2yR2UeVYPKs3eGdk\nTNh3vPtiyKM0Lr9ROq0HOVFCTa4oUEaCcxToNPQz3G8G6kk9f+mlAy5X0iQ2nt8z\npCvqnPSzBq3EzZ4q2d3RJllJy76VjmNJ4tu73p6jagrD0X6Uwrm3GVqA21xbICz9\n+QIDAQAB\n-----END PUBLIC KEY-----\n",
+  "lifecycle": {
+    "state": "generated",
+    "created_at": "2026-03-14T21:38:20.316679Z",
+    "updated_at": "2026-03-14T21:38:20.316679Z",
+    "expires_at": "2028-03-13T21:38:20.316679Z",
+    "description": "Managed RSA-2048 signing key",
+    "history": [
+      {
+        "timestamp": "2026-03-14T21:38:20.316679Z",
+        "action": "generate",
+        "from_state": "",
+        "to_state": "generated",
+        "actor": "master-auth-key-001",
+        "reason": "initial key generation"
+      }
+    ]
+  },
+  "signature": "WC9jcFw8zOBod-hYkP3k-llGuQMEjm6P2cqjV4NnpWu5dTPRXK9-afT7HNEV-5eUrOZWXlmh_RvBH3BdoCapAA",
+  "signed_by": "master-auth-key-001"
+}

@@ -1,0 +1,72 @@
+{
+  "key_id": "ecdsa-signing-01",
+  "key_type": "ECDSA-P256",
+  "public_key": "-----BEGIN PUBLIC KEY-----\nMFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAE6+hnZZzFKYo3xj521XpTh9EW60Pn\nzcKiTjhq7MclTUoBk2o+EA41P7vuiZ8WETNRa7TXpunuedry9l3C996QAQ==\n-----END PUBLIC KEY-----\n",
+  "lifecycle": {
+    "state": "archived",
+    "created_at": "2026-03-14T21:38:20.215741Z",
+    "updated_at": "2026-03-14T21:38:20.31831Z",
+    "expires_at": "2027-03-14T21:38:20.215741Z",
+    "description": "Managed ECDSA-P256 signing key",
+    "history": [
+      {
+        "timestamp": "2026-03-14T21:38:20.215741Z",
+        "action": "generate",
+        "from_state": "",
+        "to_state": "generated",
+        "actor": "master-auth-key-001",
+        "reason": "initial key generation"
+      },
+      {
+        "timestamp": "2026-03-14T21:38:20.31744Z",
+        "action": "distribute",
+        "from_state": "generated",
+        "to_state": "ready",
+        "actor": "admin@example.com",
+        "reason": "initial distribution to HSM pool"
+      },
+      {
+        "timestamp": "2026-03-14T21:38:20.317648Z",
+        "action": "activate",
+        "from_state": "ready",
+        "to_state": "active",
+        "actor": "admin@example.com",
+        "reason": "installed and verified on node-1"
+      },
+      {
+        "timestamp": "2026-03-14T21:38:20.317818Z",
+        "action": "suspend",
+        "from_state": "active",
+        "to_state": "suspended",
+        "actor": "security@example.com",
+        "reason": "incident INC-4471 investigation"
+      },
+      {
+        "timestamp": "2026-03-14T21:38:20.317984Z",
+        "action": "reactivate",
+        "from_state": "suspended",
+        "to_state": "active",
+        "actor": "security@example.com",
+        "reason": "investigation closed – key clean"
+      },
+      {
+        "timestamp": "2026-03-14T21:38:20.31815Z",
+        "action": "deactivate",
+        "from_state": "active",
+        "to_state": "deactivated",
+        "actor": "admin@example.com",
+        "reason": "scheduled rotation"
+      },
+      {
+        "timestamp": "2026-03-14T21:38:20.31831Z",
+        "action": "archive",
+        "from_state": "deactivated",
+        "to_state": "archived",
+        "actor": "admin@example.com",
+        "reason": "retained for signature verification"
+      }
+    ]
+  },
+  "signature": "yfd0tJeOHf2Qxrq14QRxEF0boR3hTiJuOEoXQuGLfm_8avg31raEdyNM8KHIl9b8d4hOubPIgJtXfl3fl_kHDQ",
+  "signed_by": "master-auth-key-001"
+}

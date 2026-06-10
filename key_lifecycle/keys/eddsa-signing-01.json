@@ -1,0 +1,88 @@
+{
+  "key_id": "eddsa-signing-01",
+  "key_type": "Ed25519",
+  "public_key": "haKfXTlz_BAkeZUapODLkqYUdqomYOCu9YOYEm6yZnA",
+  "lifecycle": {
+    "state": "destroyed",
+    "created_at": "2026-03-14T21:38:20.216388Z",
+    "updated_at": "2026-03-14T21:38:20.319107Z",
+    "expires_at": "2026-09-10T21:38:20.216388Z",
+    "description": "Managed Ed25519 signing key",
+    "history": [
+      {
+        "timestamp": "2026-03-14T21:38:20.216388Z",
+        "action": "generate",
+        "from_state": "",
+        "to_state": "generated",
+        "actor": "master-auth-key-001",
+        "reason": "initial key generation"
+      },
+      {
+        "timestamp": "2026-03-14T21:38:20.318472Z",
+        "action": "distribute",
+        "from_state": "generated",
+        "to_state": "ready",
+        "actor": "admin@example.com",
+        "reason": "distributed for signing service"
+      },
+      {
+        "timestamp": "2026-03-14T21:38:20.318561Z",
+        "action": "activate",
+        "from_state": "ready",
+        "to_state": "active",
+        "actor": "admin@example.com",
+        "reason": "installed on signing node-2"
+      },
+      {
+        "timestamp": "2026-03-14T21:38:20.318651Z",
+        "action": "suspend",
+        "from_state": "active",
+        "to_state": "suspended",
+        "actor": "security@example.com",
+        "reason": "INCIDENT-8821: suspected key exposure"
+      },
+      {
+        "timestamp": "2026-03-14T21:38:20.31874Z",
+        "action": "reactivate",
+        "from_state": "suspended",
+        "to_state": "active",
+        "actor": "security@example.com",
+        "reason": "INCIDENT-8821 closed – key confirmed clean"
+      },
+      {
+        "timestamp": "2026-03-14T21:38:20.318831Z",
+        "action": "suspend",
+        "from_state": "active",
+        "to_state": "suspended",
+        "actor": "security@example.com",
+        "reason": "scheduled 30-day audit window"
+      },
+      {
+        "timestamp": "2026-03-14T21:38:20.318922Z",
+        "action": "reactivate",
+        "from_state": "suspended",
+        "to_state": "active",
+        "actor": "security@example.com",
+        "reason": "audit complete – no anomalies"
+      },
+      {
+        "timestamp": "2026-03-14T21:38:20.319014Z",
+        "action": "deactivate",
+        "from_state": "active",
+        "to_state": "deactivated",
+        "actor": "admin@example.com",
+        "reason": "end of validity period"
+      },
+      {
+        "timestamp": "2026-03-14T21:38:20.319107Z",
+        "action": "destroy",
+        "from_state": "deactivated",
+        "to_state": "destroyed",
+        "actor": "admin@example.com",
+        "reason": "secure wipe confirmed on HSM"
+      }
+    ]
+  },
+  "signature": "zWoPLEammgKA_us392aMGEbAczDpJCx9uurPH3TPTCyXRT486vLCMTQNrNg6yHaX6KYZYDQGHy4e0G9gur9eBA",
+  "signed_by": "master-auth-key-001"
+}
