@@ -8,6 +8,18 @@ A production-ready **Hardware Security Module as a Service** stack with:
 - **TypeScript dashboard** — key vault, crypto operations, HA cluster view, audit log
 - **One-command startup** — `./up.sh` with automatic port-conflict resolution
 
+> **SoftHSM2 does not need to be installed on your machine.** It runs inside the Docker container. The only prerequisites are Docker and `lsof`.
+
+---
+
+## Prerequisites
+
+| Requirement | Notes |
+|-------------|-------|
+| Docker 20.10+ with Compose v2 | `docker compose version` to verify |
+| `lsof` | Pre-installed on macOS and most Linux distros |
+| Nothing else | SoftHSM2, Go, Node.js — all run inside containers |
+
 ---
 
 ## Quick Start
@@ -17,13 +29,19 @@ A production-ready **Hardware Security Module as a Service** stack with:
 # open http://localhost:3000
 ```
 
+That's it. `up.sh` will:
+1. Check for port conflicts on 3000, 8080, 5432, 9090, 9091 and offer to resolve them
+2. Build all Docker images (Go backend + SoftHSM2 + UI)
+3. Initialise the SoftHSM2 token automatically inside the container
+4. Start all services detached
+
 ---
 
 ## Scripts
 
 | Script | What it does |
 |--------|-------------|
-| `./up.sh` | Detects port conflicts on 3000/8080/5432/9090/9091 — offers to kill, skip, or quit — then `docker compose up --build -d` |
+| `./up.sh` | Detects port conflicts — offers to kill, skip, or quit — then `docker compose up --build -d` |
 | `./up.sh --no-ui` | Backend only (gRPC + PostgreSQL + gateway) |
 | `./up.sh --fg` | Foreground (logs to terminal, Ctrl-C to stop) |
 | `./down.sh` | Graceful stop — **volumes preserved** |
@@ -44,13 +62,23 @@ A production-ready **Hardware Security Module as a Service** stack with:
          :9090 │       │ :9091
    ┌───────────▼─┐   ┌─▼───────────┐
    │ HSM Primary │◄──►│ HSM Replica │  mTLS replication
-   │  SoftHSM2   │   │  SoftHSM2   │
+   │  SoftHSM2   │   │  SoftHSM2   │  (runs in container)
    └──────┬──────┘   └──────┬──────┘
           └────────┬─────────┘
               ┌────▼────┐
               │Postgres │ :5432  policy + audit
               └─────────┘
 ```
+
+### What runs where
+
+| Component | Where | Details |
+|-----------|-------|---------|
+| SoftHSM2 | Inside `hsm` / `hsm_replica` containers | Installed via `apt` in `Dockerfile.hsm`; token initialised by `scripts/init-hsm.sh` on first start |
+| Go gRPC server | Inside `hsm` / `hsm_replica` containers | Built from source during `docker compose build` |
+| PostgreSQL | Inside `postgres` container | Schema applied from `scripts/init.sql` on first start |
+| React UI | Inside `ui` container | Built with Vite/Node during `docker compose build` |
+| Nginx | Inside `gateway` container | Routes HTTP health checks; gRPC served directly on 9090/9091 |
 
 ---
 
@@ -84,7 +112,7 @@ The key lifecycle is **fully defined by a JSON state machine** (`StateMachineDef
                                             active  deactivated ──destroy──► destroyed ⊗
                                                          │
                                                        archive ──────────► archived
-                                         
+
   active/suspended/ready ──compromise──► compromised ⊗   (emergency, terminal)
 ```
 
@@ -114,19 +142,17 @@ Import it on another machine to reproduce the exact same SM and all key states.
       "color": "#a855f7",              // hex colour (auto-assigned if absent)
       "terminal": false                // true = no outgoing transitions allowed
     }
-    // ...more states
   ],
   "transitions": [
     {
       "id": "t01",                     // unique identifier
-      "from": "created",              // must match a state name
-      "to": "ready",                  // must match a state name
-      "action": "distribute",         // button label / grpc op name
+      "from": "created",               // must match a state name
+      "to": "ready",                   // must match a state name
+      "action": "distribute",          // button label / grpc op name
       "description": "Distribute key to nodes",
-      "dangerous": false,             // true = confirm dialog + red styling
-      "special": ""                   // "rotate" = create new key, deactivate old
+      "dangerous": false,              // true = confirm dialog + red styling
+      "special": ""                    // "rotate" = create new key, deactivate old
     }
-    // ...more transitions
   ]
 }
 ```
@@ -224,7 +250,7 @@ The full HSM state (keys + lifecycle history + audit log + **state machine defin
 ## mTLS
 
 ```bash
-# Generate CA + server cert
+# Generate CA + server cert (runs on your machine, outputs to certs/)
 ./scripts/create-ca.sh
 
 # Per-identity client cert (CN = role used in policy)
@@ -237,16 +263,22 @@ grpcurl -cacert certs/ca.crt -cert certs/admin.crt -key certs/admin.key \
 
 ---
 
-## Development
+## Local Development (without Docker)
+
+> Only needed if you want to run the Go server or UI outside of Docker.
+> **For normal use, just run `./up.sh` — nothing below is required.**
 
 ```bash
-# Go backend locally (needs SoftHSM2)
-brew install softhsm
+# Go backend — requires SoftHSM2 installed locally
+brew install softhsm          # macOS
+# apt install softhsm2        # Debian/Ubuntu
+
 softhsm2-util --init-token --free --label ForKMS --pin 1234 --so-pin 0000
-export HSM_LIBRARY_PATH=/opt/homebrew/lib/softhsm/libsofthsm2.so
+export HSM_LIBRARY_PATH=/opt/homebrew/lib/softhsm/libsofthsm2.so  # macOS
+# export HSM_LIBRARY_PATH=/usr/lib/softhsm/libsofthsm2.so         # Linux
 go run ./cmd/hsmaas
 
-# UI locally
+# UI
 cd ui && npm install && npm run dev
 # → http://localhost:5173
 ```
