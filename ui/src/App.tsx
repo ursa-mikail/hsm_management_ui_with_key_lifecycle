@@ -7,9 +7,10 @@ import { AuditLog }            from './components/AuditLog';
 import { CreateKeyModal }      from './components/CreateKeyModal';
 import { CommandBar }          from './components/CommandBar';
 import { EncryptDecryptPanel } from './components/EncryptDecryptPanel';
-import { Shield, Key, Activity, Server, Terminal, Lock, Download, Upload } from 'lucide-react';
+import { RPCPanel }            from './components/RPCPanel';
+import { Shield, Key, Activity, Server, Terminal, Lock, Download, Upload, Layers } from 'lucide-react';
 
-type Panel = 'vault' | 'lifecycle' | 'ha' | 'audit' | 'crypto';
+type Panel = 'vault' | 'lifecycle' | 'ha' | 'audit' | 'crypto' | 'rpc';
 
 export default function App() {
   const store = useHSMStore();
@@ -66,6 +67,7 @@ export default function App() {
     { id: 'lifecycle', label: 'Lifecycle',    icon: <Activity size={16} />, hint: 'Key state machine' },
     { id: 'ha',        label: 'HA Cluster',   icon: <Server size={16} />,   hint: 'High availability nodes' },
     { id: 'crypto',    label: 'Encrypt/Sign', icon: <Lock size={16} />,     hint: 'Crypto operations' },
+    { id: 'rpc',       label: 'RPC Explorer', icon: <Layers size={16} />,   hint: 'All 9 gRPC operations with PKCS#11 mapping' },
     { id: 'audit',     label: 'Audit Log',    icon: <Terminal size={16} />, hint: 'All operations' },
   ];
 
@@ -174,6 +176,17 @@ export default function App() {
               keys={store.keys}
               sm={store.sm}
               setCommand={store.setCommand}
+            />
+          )}
+          {activePanel === 'rpc' && (
+            <RPCPanel
+              keys={store.keys}
+              sm={store.sm}
+              setCommand={store.setCommand}
+              createKey={store.createKey}
+              deleteKey={store.deleteKey}
+              transition={store.transition}
+              onNavigate={(panel) => setActivePanel(panel as Panel)}
             />
           )}
           {activePanel === 'audit' && (

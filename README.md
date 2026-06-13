@@ -5,7 +5,8 @@ A production-ready **Hardware Security Module as a Service** stack with:
 - **Go gRPC backend** — PKCS#11 via SoftHSM2, mTLS, policy engine, PostgreSQL audit store
 - **Active/Active HA** — dual HSM nodes, automatic failover, zero-downtime key rotation
 - **Data-driven key lifecycle** — visual animated flow diagram; state machine defined in JSON, hot-swappable at runtime
-- **TypeScript dashboard** — key vault, crypto operations, HA cluster view, audit log
+- **TypeScript dashboard** — key vault, crypto operations, HA cluster view, audit log, **RPC Explorer**
+- **RPC Explorer** — interactive panel covering all 9 gRPC operations with field-level documentation, guided use cases, and PKCS#11 status bar
 - **One-command startup** — `./up.sh` with automatic port-conflict resolution
 
 > **SoftHSM2 does not need to be installed on your machine.** It runs inside the Docker container. The only prerequisites are Docker and `lsof`.
@@ -94,6 +95,64 @@ That's it. `up.sh` will:
 
 ---
 
+## Dashboard Panels
+
+| Panel | What it does |
+|-------|-------------|
+| **Key Vault** | Browse all keys with algorithm, lifecycle state, NIST level, PQ-safety badge, expiry warning |
+| **Lifecycle** | Animated state-machine flow diagram; click edges to fire transitions; swap SM definition at runtime |
+| **HA Cluster** | Toggle node health, trigger failover, watch key replication across primary and replica |
+| **Encrypt / Sign** | Encrypt, decrypt, sign, verify, wrap, unwrap, and derive inside the browser — round-trip ledger |
+| **RPC Explorer** | Interactive docs for all 9 gRPC operations (see below) |
+| **Audit Log** | Chronological log of every operation, actor, and result |
+
+---
+
+## RPC Explorer
+
+The **RPC Explorer** tab (sidebar → "RPC Explorer") gives you an interactive reference for every operation the service exposes.
+
+### Features
+
+- **RPC list** — all 9 operations grouped by category (Key Management, Cryptographic Operations, Policy & Access Control)
+- **Field-level documentation** — every request and response field explained, with "What is this?" pop-ups for key concepts (key_id, IV, ciphertext, policy, handle)
+- **PKCS#11 status bar** — always visible at the bottom; shows the underlying PKCS#11 function (`C_GenerateKey`, `C_EncryptInit`, etc.) and mechanism (`CKM_AES_KEY_GEN`, etc.) for the active RPC
+- **Simulated responses** — click "Run" to see a realistic response shape without needing a live server
+- **Guided use cases** — four end-to-end scenarios with step-by-step flows and one-click links to the relevant RPCs
+
+### Use Cases
+
+| Scenario | RPCs |
+|----------|------|
+| Encrypt database columns | CreateKey → SetPolicy → Encrypt → Decrypt → RotateKey |
+| Sign JWT tokens | CreateKey → SetPolicy → Encrypt (sign) → GetKey → ListKeys |
+| Zero-downtime key rotation | ListKeys → GetKey → RotateKey → SetPolicy → GetPolicy → DeleteKey |
+| Audit and restrict access | ListKeys → GetPolicy → SetPolicy → GetKey → DeleteKey |
+
+### PKCS#11 status bar
+
+Every action in the dashboard (key creation, encrypt, rotate, etc.) updates the status bar at the bottom of the screen with:
+
+```
+PKCS#11  <RPC>  →  <C_ function call>  ·  <CKM_ mechanism>
+```
+
+Examples:
+
+| RPC | PKCS#11 function | Mechanism |
+|-----|-----------------|-----------|
+| CreateKey | C_GenerateKey / C_GenerateKeyPair | CKM_AES_KEY_GEN / CKM_RSA_PKCS_KEY_PAIR_GEN |
+| ListKeys | C_FindObjectsInit → C_FindObjects → C_FindObjectsFinal | CKO_SECRET_KEY / CKO_PRIVATE_KEY |
+| GetKey | C_GetAttributeValue | CKA_LABEL / CKA_ID |
+| DeleteKey | C_DestroyObject | (object destruction — no mechanism) |
+| RotateKey | C_GenerateKey → C_DestroyObject | CKM_AES_KEY_GEN + destroy old |
+| Encrypt | C_EncryptInit → C_Encrypt | CKM_AES_CBC_PAD / CKM_RSA_PKCS_OAEP |
+| Decrypt | C_DecryptInit → C_Decrypt | CKM_AES_CBC_PAD / CKM_RSA_PKCS_OAEP |
+| GetPolicy | C_GetAttributeValue (policy layer) | PostgreSQL-backed |
+| SetPolicy | C_SetAttributeValue (policy layer) | PostgreSQL-backed |
+
+---
+
 ## Key Lifecycle — Data-Driven State Machine
 
 The key lifecycle is **fully defined by a JSON state machine** (`StateMachineDef`). There are no hardcoded state or action names anywhere in the UI — swap the JSON and the entire flow diagram, transition buttons, colours, and execution engine update automatically.
@@ -170,13 +229,21 @@ Import it on another machine to reproduce the exact same SM and all key states.
 
 ## gRPC API
 
+All 9 RPCs are documented interactively in the **RPC Explorer** tab. Quick reference:
+
 ```bash
-# List all services
-grpcurl -plaintext localhost:9090 list
+# List all keys
+grpcurl -plaintext -H 'user: admin' -d '{}' \
+  localhost:9090 kms.v1.KeyManagementService/ListKeys
 
 # Create a key
 grpcurl -plaintext -H 'user: admin' -d '{}' \
   localhost:9090 kms.v1.KeyManagementService/CreateKey
+
+# Get key metadata
+grpcurl -plaintext -H 'user: admin' \
+  -d '{"keyId":"<ID>"}' \
+  localhost:9090 kms.v1.KeyManagementService/GetKey
 
 # Encrypt
 grpcurl -plaintext -H 'user: admin' \
@@ -197,6 +264,16 @@ grpcurl -plaintext -H 'user: admin' \
 grpcurl -plaintext -H 'user: admin' \
   -d '{"keyId":"<ID>"}' \
   localhost:9090 kms.v1.KeyManagementService/DeleteKey
+
+# Get policy
+grpcurl -plaintext -H 'user: admin' \
+  -d '{"keyId":"<ID>"}' \
+  localhost:9090 kms.v1.KeyManagementService/GetPolicy
+
+# Set policy
+grpcurl -plaintext -H 'user: admin' \
+  -d '{"keyId":"<ID>","policy":{"version":"2024-01","statement":[{"effect":"Allow","principal":{"aws":"admin"},"action":["Encrypt","Decrypt"],"resource":"*"}]}}' \
+  localhost:9090 kms.v1.KeyManagementService/SetPolicy
 ```
 
 ---
